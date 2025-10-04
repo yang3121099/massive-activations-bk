@@ -1,0 +1,63 @@
+# == 基础排除 ==
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.venv/
+venv/
+.mypy_cache/
+.pytest_cache/
+
+# Node / 前端
+node_modules/
+dist/
+build/
+.next/
+.nuxt/
+.parcel-cache/
+
+# 模型与缓存
+model_weights/
+logs/
+tmp/
+temp/
+.cache/
+cache/
+wandb/
+mlruns/
+checkpoints/
+weights/
+outputs/
+
+# 大文件
+*.bin
+*.pt
+*.ckpt
+*.h5
+*.npz
+*.parquet
+*.onnx
+*.safetensors
+*.tar
+*.tar.gz
+*.zip
+*.7z
+*.csv.gz
+
+# 环境与临时
+.env
+.env.*
+*.log
+*.tmp
+
+# Git 临时打包
+.git/objects/pack/tmp_pack_*
+.env
+.env.*
