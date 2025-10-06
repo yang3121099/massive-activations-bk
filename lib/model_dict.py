@@ -1,7 +1,11 @@
 CACHE_DIR_BASE = "./model_weights"
 
 MODEL_DICT_LLMs = {
-"qwen3_4b_arbllm": {
+"qwen3_4b_ptqtp_1_58b": {
+        "model_id": "/workspace/hf_models/Qwen3-4B",
+        "cache_dir": CACHE_DIR_BASE
+    },
+        "qwen3_4b_arbllm": {
         "model_id": "yang31210999/Qwen3-4B-ARBLLM",
         "cache_dir": CACHE_DIR_BASE
     },
@@ -25,7 +29,7 @@ MODEL_DICT_LLMs = {
         "model_id": "yang31210999/Qwen3-4B-AWQ-3b",
         "cache_dir": CACHE_DIR_BASE
     },
-    "qwen3_4b_ptqtp_1_58b": {
+    "qwen3_4b_ptqtp_11_58b": {
         "model_id": "yang31210999/Qwen3-4B-PTQTP-1.58b",
         "cache_dir": CACHE_DIR_BASE
     },
