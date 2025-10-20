@@ -51,8 +51,12 @@ MODEL_DICT_LLMs = {
         "model_id": "/dockerdata/PTQTP-bk/qwen3_eval/GPTQ/output/Qwen3-14B-GPTQ-3b/",
         "cache_dir": CACHE_DIR_BASE
     },
-    "qwen3_17b_awq_4b": {
-        "model_id": "/dockerdata/PTQTP-bk/qwen3_eval/llm-awq-main/Qwen3-1.7B-AWQ-4b/",
+    "qwen3_14b_awq_4b": {
+        "model_id": "/dockerdata/PTQTP-bk/qwen3_eval/llm-awq-main/Qwen3-14B-AWQ-4b/",
+        "cache_dir": CACHE_DIR_BASE
+    },
+    "qwen3_14b": {
+        "model_id": "/root/.cache/huggingface/hub/models--Qwen--Qwen3-14B/snapshots/40c069824f4251a91eefaf281ebe4c544efd3e18/",
         "cache_dir": CACHE_DIR_BASE
     },
     "qwen3_14b_ptqtp_1_58b": {
