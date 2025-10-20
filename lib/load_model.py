@@ -69,53 +69,81 @@ def _infer_layers_hidden_seq(model, model_key: str):
 
 
 def load_llm(args):
+    """
+    支持两种用法：
+    1) 传“键名” -> 在 MODEL_DICT_LLMs 中查找对应条目加载
+    2) 传“本地目录路径” -> 直接从该路径加载（local_files_only=True）
+    其他逻辑尽量与原版保持一致
+    """
     print(f"loading model {args.model}")
-    model_name = MODEL_DICT_LLMs[args.model]["model_id"]
-    cache_dir = MODEL_DICT_LLMs[args.model]["cache_dir"]
 
-    # 是否需要 trust_remote_code：
-    # 许多社区量化仓库（qwen 系）都需要这个选项
-    needs_trust = any(k in args.model for k in ["falcon", "mpt", "phi", "qwen"])
+    # 允许传字典键或本地目录路径
+    entry = MODEL_DICT_LLMs.get(args.model)
+    if entry is not None:
+        model_id = entry["model_id"]
+        cache_dir = entry.get("cache_dir", None)
+        is_local = os.path.isdir(model_id)
+    else:
+        if os.path.isdir(args.model):
+            model_id = args.model
+            cache_dir = None
+            is_local = True
+        else:
+            raise KeyError(
+                f"Unknown model key '{args.model}'. "
+                f"Either add it to MODEL_DICT_LLMs, or pass a valid local model directory."
+            )
+
+    # 用于规则判断的合并键
+    joined_key = f"{args.model}|{model_id}".lower()
+
+    # 诸多社区权重（qwen/llama/mistral 等）需要 trust_remote_code
+    needs_trust = any(k in joined_key for k in [
+        "falcon", "mpt", "phi", "qwen", "llama", "mixtral", "mistral", "opt", "gpt2"
+    ])
 
     # 统一的 from_pretrained 参数
     common_kwargs = dict(
-        dtype=torch.float16,              # 用 dtype 以消除 torch_dtype 的弃用警告
+        torch_dtype=torch.float16,         # torch_dtype 的更现代写法
         cache_dir=cache_dir,
         low_cpu_mem_usage=True,
         device_map="auto",
         token=getattr(args, "access_token", None),
+        local_files_only=True if is_local else False,
     )
     if needs_trust:
         common_kwargs["trust_remote_code"] = True
 
-    # 个别架构需要 revision（沿用你原逻辑）
-    if "mistral" in args.model or "pythia" in args.model:
-        model = AutoModelForCausalLM.from_pretrained(model_name, revision=args.revision, **common_kwargs)
+    # 个别架构可选 revision（保持你原逻辑）
+    _rev = getattr(args, "revision", None)
+    if ("mistral" in joined_key or "pythia" in joined_key) and _rev is not None:
+        model = AutoModelForCausalLM.from_pretrained(model_id, revision=_rev, **common_kwargs)
     else:
-        model = AutoModelForCausalLM.from_pretrained(model_name, **common_kwargs)
+        model = AutoModelForCausalLM.from_pretrained(model_id, **common_kwargs)
     model.eval()
 
-    # tokenizer：保持与原逻辑一致（mpt/pythia 用 fast，其它保守用 slow）
-    use_fast = True if ("mpt" in args.model or "pythia" in args.model) else False
-    tokenizer = AutoTokenizer.from_pretrained(
-        model_name,
-        use_fast=use_fast,
-        token=getattr(args, "access_token", None)
-    )
+    # tokenizer：mpt/pythia 用 fast，其它保守用 slow
+    use_fast = True if ("mpt" in joined_key or "pythia" in joined_key) else False
+    tok_kwargs = dict(use_fast=use_fast, token=getattr(args, "access_token", None))
+    if needs_trust:
+        tok_kwargs["trust_remote_code"] = True
+    if is_local:
+        tok_kwargs["local_files_only"] = True
+    tokenizer = AutoTokenizer.from_pretrained(model_id, **tok_kwargs)
 
-    # 设备选择逻辑（保留你的特殊处理）
+    # 设备选择逻辑（保持你的特殊处理）
     device = torch.device("cuda:0")
-    if "mpt_30b" in args.model:
+    if "mpt_30b" in joined_key:
         # mpt_30b 的 embedding 设备
         device = model.hf_device_map["transformer.wte"]
-    elif any(x in args.model for x in ["30b", "65b", "70b", "40b"]):
+    elif any(x in joined_key for x in ["30b", "65b", "70b", "40b"]):
         # 大模型用 lm_head 的设备
         device = torch.device("cuda:" + str(model.hf_device_map["lm_head"]))
     if "llama2_13b" == args.model:
         device = torch.device("cuda:1")
 
-    # 统一推断层/隐藏维/上下文长度（新增的鲁棒逻辑）
-    layers, hidden_size, seq_len = _infer_layers_hidden_seq(model, args.model)
+    # 统一推断层/隐藏维/上下文长度（用你文件里已有的辅助函数）
+    layers, hidden_size, seq_len = _infer_layers_hidden_seq(model, str(args.model))
 
     return model, tokenizer, device, layers, hidden_size, seq_len
 

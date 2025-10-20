@@ -1,4 +1,5 @@
 import os
+import re
 
 import matplotlib
 import matplotlib.pyplot as plt
@@ -24,7 +25,7 @@ MODEL_TITLE_DICT = {
     "gpt2": "GPT-2", "gpt2_large": "GPT-2-Large", "gpt2_xl": "GPT-2-XL", "gpt2_medium": "GPT-2-Medium",
     "mistral_moe_instruct": "Mixtral-8x7B-Instruct", "mistral_7b_instruct": "Mistral-7B-Instruct",
 
-    # --- Qwen3 4B 系列（新增） ---
+    # --- Qwen3 4B 系列（原有） ---
     "qwen3_4b_arbllm": "Qwen3-4B-ARBLLM",
     "qwen3_4b_billm": "Qwen3-4B-BiLLM",
     "qwen3_4b_gptq_2b": "Qwen3-4B-GPTQ-2b",
@@ -33,13 +34,99 @@ MODEL_TITLE_DICT = {
     "qwen3_4b_awq_3b": "Qwen3-4B-AWQ-3b",
     "qwen3_4b_ptqtp_1_58b": "Qwen3-4B-PTQTP-1.58b",
     "qwen3_4b_pbllm": "Qwen3-4B-PBLLM",
+
+    # --- 也允许 14B/1.7B 等（如果你用键名而非路径时） ---
+    "qwen3_14b_arbllm": "Qwen3-14B-ARBLLM",
+    "qwen3_14b_billm": "Qwen3-14B-BiLLM",
+    "qwen3_14b_gptq_3b": "Qwen3-14B-GPTQ-3b",
+    "qwen3_17b_awq_4b": "Qwen3-1.7B-AWQ-4b",
+    "qwen3_14b_ptqtp_1_58b": "Qwen3-14B-PTQTP-1.58b",
+    "qwen3_14b_pbllm": "Qwen3-14B-PBLLM",
 }
 
+# ----------------------------
+# 兼容：路径 -> 友好名称/安全文件名
+# ----------------------------
+
+def _basename(path_or_name: str) -> str:
+    """拿到末级名：若传路径则取 basename，否则原样返回。"""
+    # 统一分隔符
+    s = path_or_name.replace("\\", "/")
+    if "/" in s:
+        s = s.rstrip("/")
+        s = s.split("/")[-1]
+    return s
+
+def _safe_tag(name: str) -> str:
+    """把名称转成安全的文件名片段（去掉空白/特殊符号，防止含有路径分隔符）。"""
+    name = _basename(name)
+    # 仅保留字母数字、点、下划线、连字符；其他替换为下划线
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", name)
+
+def _guess_title_from_basename(bn: str) -> str:
+    """根据常见模式从 basename 猜一个友好的标题。"""
+    lower = bn.lower()
+    # 常见 Qwen3 变体
+    if "arbllm" in lower:
+        # 尝试保留原始尺寸提示（如 14B/4B）
+        if "14b" in lower:
+            return "Qwen3-14B-ARBLLM"
+        if "4b" in lower:
+            return "Qwen3-4B-ARBLLM"
+        return "Qwen3-ARBLLM"
+    if "billm" in lower:
+        if "14b" in lower:
+            return "Qwen3-14B-BiLLM"
+        if "4b" in lower:
+            return "Qwen3-4B-BiLLM"
+        return "Qwen3-BiLLM"
+    if "gptq" in lower:
+        # 识别 2b/3b 子版本
+        if "3b" in lower:
+            return "Qwen3-14B-GPTQ-3b" if "14b" in lower else "Qwen3-GPTQ-3b"
+        if "2b" in lower:
+            return "Qwen3-4B-GPTQ-2b"
+        return "Qwen3-GPTQ"
+    if "awq" in lower:
+        if "1.7b" in lower:
+            return "Qwen3-1.7B-AWQ-4b" if "4b" in lower else "Qwen3-1.7B-AWQ"
+        if "4b" in lower:
+            return "Qwen3-4B-AWQ-4b"
+        return "Qwen3-AWQ"
+    if "ptqtp" in lower:
+        # eg: PTQTP-1.58b
+        m = re.search(r"ptqtp[-_]?(\d+(?:\.\d+)?b)", lower, flags=re.I)
+        ver = m.group(1) if m else None
+        if "14b" in lower and ver:
+            return f"Qwen3-14B-PTQTP-{ver}"
+        return "Qwen3-PTQTP" if not ver else f"Qwen3-PTQTP-{ver}"
+    if "pbllm" in lower:
+        return "Qwen3-PBLLM" if "14b" not in lower else "Qwen3-14B-PBLLM"
+
+    # 回退：把下划线/多空白友好化
+    return re.sub(r"[_\s]+", "-", _basename(bn))
+
+def _normalize_model_name(model_name: str) -> str:
+    """
+    将传入的 model_name 统一成一个“键式名字”：
+    - 如果是键：原样返回；
+    - 如果是路径：返回 basename（去掉路径）。
+    """
+    if isinstance(model_name, str) and ("/" in model_name or "\\" in model_name):
+        return _basename(model_name)
+    return model_name
 
 def _get_title(model_name: str) -> str:
-    """安全获取标题；若没有映射，直接用 model_name，避免 KeyError。"""
-    return MODEL_TITLE_DICT.get(model_name, model_name)
+    """安全获取标题；若没有映射，尝试从路径/basename推断；最终回退为 basename 原文。"""
+    key = _normalize_model_name(model_name)
+    if key in MODEL_TITLE_DICT:
+        return MODEL_TITLE_DICT[key]
+    # 若不是已知键，试图从 basename 猜一个标题
+    return _guess_title_from_basename(key)
 
+# ----------------------------
+# 业务绘图函数
+# ----------------------------
 
 def plot_3d_feat_sub(ax, obj, seq_id, layer_id, model_name):
     num_tokens = len(obj["seq"])
@@ -81,7 +168,11 @@ def plot_3d_feat(obj, layer_id, model_name, savedir):
 
     ax = fig.add_subplot(1, 1, 1, projection='3d')
     plot_3d_feat_sub(ax, obj, 0, layer_id, model_name)
-    plt.savefig(os.path.join(savedir, f"{model_name}_layer_{layer_id+1}.png"), bbox_inches="tight", dpi=200)
+
+    # 使用安全文件名（避免路径字符）
+    tag = _safe_tag(_normalize_model_name(model_name))
+    plt.savefig(os.path.join(savedir, f"{tag}_layer_{layer_id+1}.png"),
+                bbox_inches="tight", dpi=200)
 
 
 def plot_layer_ax_sub(ax, mean, model_name):
@@ -122,7 +213,8 @@ def plot_layer_ax(obj, model_name, savedir):
     leg.get_frame().set_edgecolor('silver')
     leg.get_frame().set_linewidth(1.0)
 
-    plt.savefig(os.path.join(savedir, f"{model_name}.png"), bbox_inches="tight", dpi=200)
+    tag = _safe_tag(_normalize_model_name(model_name))
+    plt.savefig(os.path.join(savedir, f"{tag}.png"), bbox_inches="tight", dpi=200)
 
 
 def plot_attn_sub(ax, corr, model_name, layer_id):
@@ -151,5 +243,8 @@ def plot_attn(attn_logits, model_name, layer_id, savedir):
     corr = corr.astype("float64")
 
     plot_attn_sub(axs, corr, model_name, layer_id)
-    plt.savefig(os.path.join(savedir, f"{model_name}_layer{layer_id+1}.pdf"), bbox_inches="tight", dpi=200)
+
+    tag = _safe_tag(_normalize_model_name(model_name))
+    plt.savefig(os.path.join(savedir, f"{tag}_layer{layer_id+1}.pdf"),
+                bbox_inches="tight", dpi=200)
 
